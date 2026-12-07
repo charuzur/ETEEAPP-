@@ -5,8 +5,9 @@ from django.core.files.storage import default_storage
 from django.test import TestCase
 from rest_framework.test import APIRequestFactory, force_authenticate
 
-from .models import ApplicantDocument, Application, Program, User
+from .models import ApplicantDocument, Application, Program, SubjectMatch, User
 from .upload_views import upload_document
+from .views import SubjectMatchViewSet
 
 # Create your tests here.
 
@@ -99,3 +100,28 @@ class DocumentUploadTests(TestCase):
         self.application.refresh_from_db()
         self.assertEqual(self.application.status, 'processing')
         submit.assert_called_once()
+
+    def test_remove_approved_matches_keeps_non_approved_matches(self):
+        self.user.role = 'evaluator'
+        self.user.save(update_fields=['role'])
+        approved = SubjectMatch.objects.create(
+            application=self.application,
+            status='approved',
+        )
+        pending = SubjectMatch.objects.create(
+            application=self.application,
+            status='pending',
+        )
+        request = self.factory.post(
+            '/api/subject-matches/remove-approved/',
+            {'application_id': str(self.application.id)},
+            format='json',
+        )
+        force_authenticate(request, user=self.user)
+
+        response = SubjectMatchViewSet.as_view({'post': 'remove_approved'})(request)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['removed_count'], 1)
+        self.assertFalse(SubjectMatch.objects.filter(id=approved.id).exists())
+        self.assertTrue(SubjectMatch.objects.filter(id=pending.id).exists())

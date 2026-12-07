@@ -73,6 +73,7 @@ export const EvaluatorReviewPage = () => {
   const [rejectReason, setRejectReason] = useState('');
   const [rejectMatchId, setRejectMatchId] = useState(null);
   const [removeMatchId, setRemoveMatchId] = useState(null);
+  const [removeAllApprovedOpen, setRemoveAllApprovedOpen] = useState(false);
   const [browseModalTarget, setBrowseModalTarget] = useState(null);
   const [finalizationComplete, setFinalizationComplete] = useState(false);
   const [showFullReview, setShowFullReview] = useState(false);
@@ -561,7 +562,7 @@ export const EvaluatorReviewPage = () => {
   };
 
   const handleRemoveMatch = async (matchId) => {
-    const targetId = matchId || removeMatchId;
+    const targetId = typeof matchId === 'string' ? matchId : removeMatchId;
     if (!targetId) return;
     const previousMatches = [...matches];
     setRemoveMatchId(null);
@@ -575,6 +576,21 @@ export const EvaluatorReviewPage = () => {
     } catch (err) {
       setMatches(previousMatches);
       toast.error(err.response?.data?.error || 'Failed to remove subject match');
+    }
+  };
+
+  const handleRemoveAllApproved = async () => {
+    if (!application?.id || approvedMatchesList.length === 0) return;
+    setActioning(true);
+    try {
+      const response = await subjectMatchApi.removeApproved(application.id);
+      setMatches(prev => prev.filter(match => match.status !== 'approved'));
+      setRemoveAllApprovedOpen(false);
+      toast.success(`${response.data.removed_count} approved subject match(es) removed`);
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to remove approved subject matches');
+    } finally {
+      setActioning(false);
     }
   };
 
@@ -1907,9 +1923,23 @@ export const EvaluatorReviewPage = () => {
                             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                             Approved Subjects ({approvedMatchesList.length})
                           </h4>
-                          <span className="text-xs text-blue-800 bg-blue-100/90 px-2 py-0.5 rounded-full font-semibold">
-                            {totalApprovedUnits} Units
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs text-blue-800 bg-blue-100/90 px-2 py-0.5 rounded-full font-semibold">
+                              {totalApprovedUnits} Units
+                            </span>
+                            {approvedMatchesList.length > 0 && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 border-red-200 bg-red-50 px-2 text-xs text-red-700 hover:bg-red-100"
+                                onClick={() => setRemoveAllApprovedOpen(true)}
+                                disabled={actioning}
+                              >
+                                <Trash2 className="mr-1 h-3.5 w-3.5" />
+                                Remove All
+                              </Button>
+                            )}
+                          </div>
                         </div>
 
                         {approvedMatchesList.length === 0 ? (
@@ -2201,6 +2231,41 @@ export const EvaluatorReviewPage = () => {
 
       {/* Remove Match Modal */}
       <Dialog
+        open={removeAllApprovedOpen}
+        onOpenChange={(open) => !open && !actioning && setRemoveAllApprovedOpen(false)}
+      >
+        <DialogContent className="max-w-md" data-testid="remove-all-approved-modal">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-red-700">
+              <Trash2 className="h-5 w-5 text-red-600" />
+              Remove All Approved Subjects?
+            </DialogTitle>
+          </DialogHeader>
+          <p className="py-2 text-sm text-gray-600">
+            This will remove all {approvedMatchesList.length} approved subject matches from this application. TOR records and rejected or pending matches will remain unchanged.
+          </p>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              onClick={() => setRemoveAllApprovedOpen(false)}
+              disabled={actioning}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleRemoveAllApproved}
+              className="bg-red-600 text-white hover:bg-red-700"
+              disabled={actioning || approvedMatchesList.length === 0}
+              data-testid="confirm-remove-all-approved-btn"
+            >
+              {actioning ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {actioning ? 'Removing...' : 'Confirm Remove All'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
         open={!!removeMatchId}
         onOpenChange={(open) => !open && setRemoveMatchId(null)}
       >
@@ -2249,7 +2314,7 @@ export const EvaluatorReviewPage = () => {
               Cancel
             </Button>
             <Button
-              onClick={handleRemoveMatch}
+              onClick={() => handleRemoveMatch()}
               className="bg-red-600 hover:bg-red-700 text-white"
               disabled={actioning}
               data-testid="confirm-remove-match-btn"

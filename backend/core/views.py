@@ -5,6 +5,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework_simplejwt.tokens import RefreshToken
 from asgiref.sync import async_to_sync
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 from google.oauth2 import id_token
 from google.auth.transport import requests as google_requests
@@ -559,6 +560,28 @@ class SubjectMatchViewSet(viewsets.ModelViewSet):
                 queryset = queryset.filter(application__status='finalized')
         
         return queryset.select_related('tor_subject', 'curriculum_subject', 'work_experience')
+
+    @action(detail=False, methods=['post'], url_path='remove-approved')
+    def remove_approved(self, request):
+        if request.user.role not in ['evaluator', 'admin']:
+            return Response({'error': 'Not authorized'}, status=status.HTTP_403_FORBIDDEN)
+
+        application_id = request.data.get('application_id')
+        if not application_id:
+            return Response(
+                {'error': 'application_id is required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        approved_matches = SubjectMatch.objects.filter(
+            application_id=application_id,
+            status='approved',
+        )
+        with transaction.atomic():
+            removed_count = approved_matches.count()
+            approved_matches.delete()
+
+        return Response({'removed_count': removed_count})
     
     @action(detail=True, methods=['post'])
     def flag(self, request, pk=None):
